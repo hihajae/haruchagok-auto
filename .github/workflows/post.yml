@@ -1,0 +1,44 @@
+name: 인스타 자동 게시
+
+on:
+  schedule:
+    # 한국 시간 밤 8시~10시 45분 사이, 15분마다 확인 (UTC 11~13시)
+    - cron: "*/15 11-13 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "연습 실행 (true면 올리지 않고 점검만)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ig-post
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 올릴 차례인 게시물 올리기
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          MEDIA_BASE_URL: ${{ vars.MEDIA_BASE_URL || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+        run: python publish.py
+      - name: 올린 기록 저장
+        if: always()
+        run: |
+          git config user.name "haruchagok-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet posted.json; then
+            git add posted.json
+            git commit -m "게시 기록 업데이트"
+            git push
+          fi
