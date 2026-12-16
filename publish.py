@@ -77,7 +77,7 @@ def create(token, uid, params, optional=()):
         return call("POST", f"{uid}/media", token, **params)["id"]
 
 
-def wait_ready(token, cid, limit=300):
+def wait_ready(token, cid, limit=900):  # 릴스 영상은 처리에 몇 분 걸릴 수 있어요
     t0 = time.time()
     while time.time() - t0 < limit:
         st = call("GET", cid, token, fields="status_code,status").get("status_code")
