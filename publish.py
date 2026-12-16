@@ -10,6 +10,7 @@ GitHub Actions가 매일 밤 이 파일을 실행해요.
 import datetime as dt
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -102,6 +103,20 @@ def due_posts(schedule, posted, now):
     return out
 
 
+def norm(text):
+    return re.sub(r"\s+", "", text or "")[:40]
+
+
+def already_on_instagram(token, uid):
+    """계정에 최근 올라간 글의 앞부분 모음 (앱으로 직접 올린 글과 겹치지 않게)."""
+    try:
+        data = call("GET", f"{uid}/media", token, fields="caption", limit="50").get("data", [])
+        return {norm(m.get("caption")) for m in data if m.get("caption")}
+    except ApiError as e:
+        print(f"  (최근 게시물 확인 생략: {str(e)[:100]})")
+        return set()
+
+
 def main():
     dry = os.environ.get("DRY_RUN", "false").lower() == "true"
     base = os.environ.get("MEDIA_BASE_URL", "").strip()
@@ -149,11 +164,22 @@ def main():
     if not due:
         return
     if not token or not base:
-        sys.exit("IG_TOKEN 또는 MEDIA_BASE_URL 이 없어요.")
+        # 열쇠를 넣기 전에는 조용히 기다려요 (실패 메일이 쏟아지지 않게)
+        print("⏸ IG_TOKEN 이 아직 없어서 쉬어요. 비밀값을 넣으면 다음 실행부터 올라가요.")
+        return
     me = call("GET", "me", token, fields="user_id,username")
     uid = me.get("user_id") or me["id"]
+    existing = already_on_instagram(token, uid)
     failed = False
-    for p in due[:MAX_PER_RUN]:
+    todo = []
+    for p in due:
+        if norm(p["caption"]) in existing:
+            print(f"⏭ {p['n']}번은 이미 계정에 같은 글이 있어서 건너뛰어요 (두 번 올라가지 않게)")
+            posted[str(p["n"])] = {"media_id": None, "at": "이미 올라가 있음"}
+            json.dump(posted, open("posted.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        else:
+            todo.append(p)
+    for p in todo[:MAX_PER_RUN]:
         print(f"\n📤 {p['n']}번 {p['title']} 올리는 중…")
         try:
             mid = publish_post(token, uid, p, base)
